@@ -20,7 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -139,16 +139,29 @@ def render_markdown(digest: dict, window_days: int, generated_at: str) -> str:
     return "\n".join(lines)
 
 
-def run(scans_dir: Path, output_dir: Path, window_days: int, top_n: int) -> Path:
-    since = datetime.now(timezone.utc) - timedelta(days=window_days)
+def run(
+    scans_dir: Path,
+    output_dir: Path,
+    window_days: int,
+    top_n: int,
+    today: date | None = None,
+) -> Path:
+    """`today` pins the digest date (the caller may pass the date it computed
+    before a long scan, so a UTC-midnight rollover can't desync file names).
+
+    Window = scan files dated [today - (window_days - 1), today]: the file
+    exactly `window_days` ago was already covered by the previous weekly digest.
+    """
+    today = today or datetime.now(timezone.utc).date()
+    anchor = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
+    since = anchor - timedelta(days=window_days - 1)
     records = _load_scans(scans_dir, since)
     digest = build_digest(records, top_n)
     generated_at = datetime.now(timezone.utc).isoformat()
     markdown = render_markdown(digest, window_days, generated_at)
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    output_file = output_dir / f"{today}.md"
+    output_file = output_dir / f"{today.isoformat()}.md"
     output_file.write_text(markdown, encoding="utf-8")
     print(f"wrote digest ({digest['repo_count']} repos) -> {output_file}", file=sys.stderr)
     return output_file
@@ -160,8 +173,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--window-days", type=int, default=DEFAULT_WINDOW_DAYS)
     parser.add_argument("--top-n", type=int, default=DEFAULT_TOP_N)
+    parser.add_argument(
+        "--date",
+        type=date.fromisoformat,
+        default=None,
+        help="digest date YYYY-MM-DD (default: today, UTC)",
+    )
     args = parser.parse_args(argv)
-    run(args.scans_dir, args.output_dir, args.window_days, args.top_n)
+    run(args.scans_dir, args.output_dir, args.window_days, args.top_n, args.date)
     return 0
 
 

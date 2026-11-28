@@ -91,3 +91,26 @@ def test_put_file_sets_noreply_author_and_committer():
     }
     assert session.body["author"] == expected
     assert session.body["committer"] == expected
+
+
+def test_non_http_link_schemes_are_not_rendered_as_anchors():
+    from publish_digest import _inline_html
+
+    for url in ("javascript:alert(1)", "data:text/html,x", "JAVASCRIPT:alert(1)", "//evil.test"):
+        out = _inline_html(f"[click]({url})")
+        assert "<a " not in out and "href" not in out
+
+
+def test_http_and_https_links_still_render():
+    from publish_digest import _inline_html
+
+    assert '<a href="https://github.com/a/b">x</a>' in _inline_html("[x](https://github.com/a/b)")
+    assert '<a href="http://example.test/">x</a>' in _inline_html("[x](http://example.test/)")
+
+
+def test_index_ignores_malformed_dates_and_escapes():
+    from publish_digest import render_index_html
+
+    out = render_index_html(["2026-11-23", '"><script>alert(1)</script>', "x.html"])
+    assert "<script>" not in out
+    assert "2026-11-23.html" in out

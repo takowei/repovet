@@ -93,3 +93,24 @@ def test_load_scans_filters_by_window_and_ignores_bad_filenames(tmp_path):
 def test_flags_for_treats_real_clean_s1_pattern_as_clean():
     record = {"signals": {"s1": {"status": "ok", "overall": 85, "pattern": "clean"}}}
     assert _flags_for(record) == []
+
+
+def test_run_uses_pinned_date_for_filename_and_window(tmp_path):
+    import json
+    from datetime import date
+
+    from generate_weekly_digest import run
+
+    scans = tmp_path / "scans"
+    scans.mkdir()
+    for day in ("2026-11-16", "2026-11-17", "2026-11-23"):
+        (scans / f"{day}.json").write_text(json.dumps({"records": []}), encoding="utf-8")
+
+    out = run(scans, tmp_path / "out", 7, 10, today=date(2026, 11, 23))
+    assert out.name == "2026-11-23.md"
+
+    from generate_weekly_digest import _load_scans
+    from datetime import datetime, timezone
+
+    window_start = datetime(2026, 11, 17, tzinfo=timezone.utc)  # D-6; D-7 belongs to last digest
+    assert sorted({r["_scan_date"] for r in _load_scans(scans, window_start)}) == []

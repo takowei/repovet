@@ -45,6 +45,8 @@ REQUEST_TIMEOUT_SECONDS = 15
 
 _LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 _WHOLE_LINE_ITALIC_RE = re.compile(r"^_(.*)_$")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_SAFE_URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 
 CSS = """
 :root { color-scheme: light; }
@@ -84,7 +86,10 @@ def _inline_html(text: str) -> str:
     for match in _LINK_RE.finditer(text):
         pieces.append(html.escape(text[last_end : match.start()]))
         link_text, url = match.group(1), match.group(2)
-        pieces.append(f'<a href="{html.escape(url)}">{html.escape(link_text)}</a>')
+        if _SAFE_URL_RE.match(url.strip()):
+            pieces.append(f'<a href="{html.escape(url.strip())}">{html.escape(link_text)}</a>')
+        else:  # javascript:/data:/relative -- show as inert text, never as a link
+            pieces.append(html.escape(match.group(0)))
         last_end = match.end()
     pieces.append(html.escape(text[last_end:]))
     return "".join(pieces)
@@ -154,9 +159,13 @@ def render_digest_page(markdown_text: str, date_str: str) -> str:
 def render_index_html(dates: list[str]) -> str:
     """dates: any iterable of 'YYYY-MM-DD' strings (already published).
     Renders newest-first regardless of input order."""
-    ordered = sorted(set(dates), reverse=True)
+    # The dates come from file names in the repo; only well-formed dates are
+    # ever interpolated into HTML.
+    ordered = sorted({d for d in dates if _DATE_RE.match(d)}, reverse=True)
     if ordered:
-        items = "\n".join(f'  <li><a href="{d}.html">{d}</a></li>' for d in ordered)
+        items = "\n".join(
+            f'  <li><a href="{html.escape(d)}.html">{html.escape(d)}</a></li>' for d in ordered
+        )
         list_html = f"<ul>\n{items}\n</ul>"
     else:
         list_html = "<p><em>No digests published yet.</em></p>"
