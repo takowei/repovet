@@ -7,6 +7,7 @@ registry (PyPI or npm).
 """
 
 import base64
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -37,6 +38,12 @@ _MANIFEST_CANDIDATES = (
 )
 
 
+def _dedup_key(ecosystem: str, name: str) -> tuple[str, str]:
+    if ecosystem == "pypi":
+        name = re.sub(r"[-_.]+", "-", name).lower()  # PEP 503 normalization
+    return ecosystem, name
+
+
 @dataclass
 class RawDependencySignals:
     owner: str
@@ -64,7 +71,7 @@ def collect_dependency_signals(
 ) -> RawDependencySignals:
     now = datetime.now(timezone.utc)
     manifests_found: list[str] = []
-    names_by_ecosystem: dict[str, str] = {}
+    unique: dict[tuple[str, str], str] = {}  # (ecosystem, normalized name) -> name to look up
 
     for path, ecosystem, parser in _MANIFEST_CANDIDATES:
         content = _fetch_file(rest_client, target, path)
@@ -72,13 +79,13 @@ def collect_dependency_signals(
             continue
         manifests_found.append(path)
         for name in parser(content):
-            names_by_ecosystem.setdefault(name, ecosystem)
+            unique.setdefault(_dedup_key(ecosystem, name), name)
 
     packages = [
         check_pypi_package(registry_client, name, now)
         if ecosystem == "pypi"
         else check_npm_package(registry_client, name, now)
-        for name, ecosystem in names_by_ecosystem.items()
+        for (ecosystem, _), name in unique.items()
     ]
 
     return RawDependencySignals(

@@ -8,6 +8,7 @@ directly.
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from repovet.errors import EmptyRepositoryError
 from repovet.github_client import GitHubClient
 from repovet.targets import Target
 
@@ -38,6 +39,7 @@ class RawSignals:
     commit_sample_since: datetime
     issue_sample: list[IssueSample] = field(default_factory=list)
     anonymous: bool = False
+    target_issue_sample: int = ISSUE_SAMPLE_SIZE
 
 
 def _parse_ts(value: str | None) -> datetime | None:
@@ -49,10 +51,13 @@ def _parse_ts(value: str | None) -> datetime | None:
 def _fetch_commits(client: GitHubClient, target: Target, since: datetime) -> list[dict]:
     commits: list[dict] = []
     for page in range(1, COMMIT_MAX_PAGES + 1):
-        batch = client.get(
-            f"/repos/{target.owner}/{target.repo}/commits",
-            params={"since": since.isoformat(), "per_page": 100, "page": page},
-        )
+        try:
+            batch = client.get(
+                f"/repos/{target.owner}/{target.repo}/commits",
+                params={"since": since.isoformat(), "per_page": 100, "page": page},
+            )
+        except EmptyRepositoryError:
+            return []  # a repo with zero commits is a valid (if bleak) result
         if not batch:
             break
         commits.extend(batch)
@@ -121,7 +126,9 @@ def collect_signals(
 ) -> RawSignals:
     """Hit the GitHub API (through the cache) and assemble RawSignals for scoring."""
     now = datetime.now(timezone.utc)
-    since = now - timedelta(days=commit_days)
+    # Whole-day granularity: a per-microsecond `since` makes every request's
+    # cache key unique, so /commits could never be served from cache.
+    since = (now - timedelta(days=commit_days)).replace(hour=0, minute=0, second=0, microsecond=0)
 
     repo_meta = client.get(f"/repos/{target.owner}/{target.repo}", ttl_seconds=900)
     last_commit_at = _parse_ts(repo_meta.get("pushed_at"))
@@ -129,7 +136,9 @@ def collect_signals(
     releases = client.get(
         f"/repos/{target.owner}/{target.repo}/releases", params={"per_page": 5}, ttl_seconds=900
     )
-    last_release_at = _parse_ts(releases[0]["published_at"]) if releases else None
+    # Drafts (visible to push-access tokens) have published_at = null.
+    published = [r for r in releases if not r.get("draft") and r.get("published_at")]
+    last_release_at = _parse_ts(published[0]["published_at"]) if published else None
 
     commits = _fetch_commits(client, target, since)
     author_counts: dict[str, int] = {}
@@ -150,4 +159,5 @@ def collect_signals(
         commit_sample_since=since,
         issue_sample=issue_sample,
         anonymous=client.anonymous,
+        target_issue_sample=issue_sample_size,
     )

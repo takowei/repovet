@@ -37,7 +37,7 @@ DEFAULT_TOP_N = 10
 # surfaced as a flag. Deliberately conservative allowlists so a new/unknown
 # pattern name defaults to "flagged" rather than silently ignored.
 _CLEAN_PATTERNS = {
-    "s1": {"organic", "organic-burst", "insufficient-sample"},
+    "s1": {"clean", "organic", "organic-burst", "insufficient-sample"},
     "s2": {"healthy", "stable-low-frequency"},
     "s3": {"clean"},
 }

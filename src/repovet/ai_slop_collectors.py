@@ -48,7 +48,13 @@ def _fetch_commit_messages(rest_client: GitHubClient, target: Target, limit: int
         return []
     if not isinstance(commits, list):
         return []
-    return [c["commit"]["message"].splitlines()[0] for c in commits if c.get("commit")]
+    messages = []
+    for c in commits:
+        if not c.get("commit"):
+            continue
+        lines = (c["commit"].get("message") or "").splitlines()
+        messages.append(lines[0] if lines else "")  # empty commit messages exist
+    return messages
 
 
 def _fetch_dir_listing(rest_client: GitHubClient, target: Target, path: str) -> list[str]:

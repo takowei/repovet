@@ -290,7 +290,7 @@ def compute_s2(raw: RawSignals, lang: str = "en") -> S2Result:
     )
     pattern = _classify_pattern(issue_response.score, maintainer.score, cadence.score)
 
-    target_sample_size = 15
+    target_sample_size = raw.target_issue_sample
     warnings = []
     if raw.anonymous:
         warnings.append("anonymous GitHub API access (no GITHUB_TOKEN): lower rate limit")

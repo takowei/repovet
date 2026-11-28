@@ -73,3 +73,13 @@ def test_load_seed_repos_returns_target_entries(tmp_path):
     )
     repos = load_seed_repos(seed_path)
     assert repos == [{"target": "gh:a/b"}]
+
+
+def test_failed_scan_row_matches_three_column_table():
+    import re
+
+    from generate_site import _repo_row
+
+    row = _repo_row({"target": "gh:a/b", "status": "error", "error": "boom"})
+    spans = [1] + [int(n) for n in re.findall(r'colspan="(\d+)"', row)]
+    assert sum(spans) == 3

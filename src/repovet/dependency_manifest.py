@@ -27,13 +27,38 @@ else:
 _REQUIREMENT_NAME_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)")
 
 
+# Lines like `git+https://...`, `https://...`, `./local` or `file:...` are not
+# registry lookups; the "name" the regex would pull out ("git", "https") is
+# just the URL scheme.
+_NON_REGISTRY_LINE_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*:|[./\\~])")
+
+# Valid npm package names (lowercase, optional @scope/). Anything else would
+# either 404 on the registry or smuggle arbitrary text into reply comments.
+_NPM_NAME_RE = re.compile(r"^(?:@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9~][a-z0-9._~-]*$")
+_NPM_NON_REGISTRY_PREFIXES = ("workspace:", "file:", "link:", "git+", "git:", "github:", "http:")
+_NPM_ALIAS_RE = re.compile(r"^npm:((?:@[^/@]+/)?[^@]+)(?:@.*)?$")
+
+
 def parse_requirements_txt(content: str) -> list[str]:
     names = []
     for raw_line in content.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or line.startswith("-"):
             continue  # comments and -r/-e/--hash/... directives are skipped, not followed
+        if _NON_REGISTRY_LINE_RE.match(line):
+            continue
         match = _REQUIREMENT_NAME_RE.match(line)
+        if match:
+            names.append(match.group(1))
+    return names
+
+
+def _names_from_specs(specs) -> list[str]:
+    names = []
+    for spec in specs:
+        if not isinstance(spec, str):
+            continue
+        match = _REQUIREMENT_NAME_RE.match(spec.strip())
         if match:
             names.append(match.group(1))
     return names
@@ -45,18 +70,29 @@ def parse_pyproject_dependencies(content: str) -> list[str]:
     except tomllib.TOMLDecodeError:
         return []
 
-    project = data.get("project", {})
-    names = []
-    for spec in project.get("dependencies", []):
-        match = _REQUIREMENT_NAME_RE.match(spec.strip())
-        if match:
-            names.append(match.group(1))
-    for group_deps in project.get("optional-dependencies", {}).values():
-        for spec in group_deps:
-            match = _REQUIREMENT_NAME_RE.match(spec.strip())
-            if match:
-                names.append(match.group(1))
+    project = data.get("project")
+    if not isinstance(project, dict):
+        return []
+    deps = project.get("dependencies")
+    names = _names_from_specs(deps if isinstance(deps, list) else [])
+    optional = project.get("optional-dependencies")
+    if isinstance(optional, dict):
+        for group_deps in optional.values():
+            if isinstance(group_deps, list):
+                names.extend(_names_from_specs(group_deps))
     return names
+
+
+def _npm_registry_name(name: str, version) -> str | None:
+    """Real registry name for one package.json entry, or None to skip it."""
+    if isinstance(version, str):
+        spec = version.strip()
+        alias = _NPM_ALIAS_RE.match(spec)
+        if alias:
+            name = alias.group(1)  # `"foo": "npm:real-pkg@^1"` installs real-pkg
+        elif spec.lower().startswith(_NPM_NON_REGISTRY_PREFIXES) or "/" in spec:
+            return None  # workspace/file/link/VCS/URL/`user/repo` -- never on the registry
+    return name if _NPM_NAME_RE.match(name) else None
 
 
 def parse_package_json_dependencies(content: str) -> list[str]:
@@ -64,8 +100,16 @@ def parse_package_json_dependencies(content: str) -> list[str]:
         data = json.loads(content)
     except json.JSONDecodeError:
         return []
+    if not isinstance(data, dict):
+        return []
 
     names = []
     for key in ("dependencies", "devDependencies"):
-        names.extend((data.get(key) or {}).keys())
+        section = data.get(key)
+        if not isinstance(section, dict):
+            continue
+        for name, version in section.items():
+            real = _npm_registry_name(name, version)
+            if real:
+                names.append(real)
     return names

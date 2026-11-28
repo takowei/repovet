@@ -87,8 +87,8 @@ def test_marketplace_purchase_upserts_plan(plan_store):
             "account": {"login": "acme", "id": 999},
             "plan": {"id": 1, "name": "repovet-free"},
             "on_free_trial": False,
-            "effective_date": "2026-07-21",
         },
+        "effective_date": "2026-07-21",
     }
 
     result = handle_event(
@@ -103,6 +103,30 @@ def test_marketplace_purchase_upserts_plan(plan_store):
     plan = plan_store.get_plan("acme")
     assert plan["plan_name"] == "repovet-free"
     assert plan["account_id"] == 999
+    assert plan["effective_date"] == "2026-07-21"
+
+
+def test_marketplace_pending_change_does_not_override_current_plan(plan_store):
+    plan_store.upsert_plan("acme", 999, plan_id=2, plan_name="repovet-pro")
+    payload = {
+        "action": "pending_change",
+        "effective_date": "2026-12-01",
+        "marketplace_purchase": {
+            "account": {"login": "acme", "id": 999},
+            "plan": {"id": 1, "name": "repovet-free"},
+        },
+    }
+
+    result = handle_event(
+        "marketplace_purchase",
+        payload,
+        rest_client_for_installation=lambda installation_id: None,
+        plan_store=plan_store,
+        run_scan=lambda target: "unused",
+    )
+
+    assert result["result"]["plan_unchanged"] is True
+    assert plan_store.get_plan("acme")["plan_name"] == "repovet-pro"
 
 
 def test_marketplace_purchase_cancelled_removes_plan(plan_store):

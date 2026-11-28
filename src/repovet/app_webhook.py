@@ -21,6 +21,9 @@ from repovet.plan_store import PlanStore
 
 PR_ACTIONS_TO_SCAN = {"opened", "reopened", "synchronize"}
 MARKETPLACE_REMOVE_ACTIONS = {"cancelled"}
+# `pending_change` describes a plan that takes effect LATER (at the payload's
+# top-level `effective_date`); GitHub sends a `changed` event when it does.
+MARKETPLACE_DEFERRED_ACTIONS = {"pending_change"}
 
 REPLY_FOOTER = (
     "\n\n---\n*Posted automatically by "
@@ -53,8 +56,10 @@ def handle_marketplace_purchase(payload: dict, plan_store: PlanStore) -> dict:
 
     `cancelled` removes the row entirely (treat as "no plan" -- callers
     gating features on `plan_store.get_plan()` returning None is the
-    intended pattern). Every other action (`purchased`, `changed`,
-    `pending_change`, `pending_change_cancelled`) upserts the current plan.
+    intended pattern). `pending_change` is ignored (its plan only
+    applies at `effective_date`; the later `changed` event applies it). Every
+    other action (`purchased`, `changed`, `pending_change_cancelled`) upserts
+    the current plan.
     """
     action = payload.get("action")
     purchase = payload.get("marketplace_purchase") or {}
@@ -66,6 +71,9 @@ def handle_marketplace_purchase(payload: dict, plan_store: PlanStore) -> dict:
             plan_store.remove_plan(login)
         return {"account": login, "plan_removed": True}
 
+    if action in MARKETPLACE_DEFERRED_ACTIONS:
+        return {"account": login, "plan_unchanged": True, "pending": True}
+
     plan = purchase.get("plan") or {}
     plan_store.upsert_plan(
         account_login=login,
@@ -73,7 +81,7 @@ def handle_marketplace_purchase(payload: dict, plan_store: PlanStore) -> dict:
         plan_id=plan.get("id"),
         plan_name=plan.get("name"),
         on_free_trial=bool(purchase.get("on_free_trial", False)),
-        effective_date=purchase.get("effective_date"),
+        effective_date=payload.get("effective_date"),
     )
     return {"account": login, "plan_name": plan.get("name")}
 

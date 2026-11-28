@@ -88,3 +88,8 @@ def test_load_scans_filters_by_window_and_ignores_bad_filenames(tmp_path):
 
     records = _load_scans(tmp_path, since=now - timedelta(days=7))
     assert [r["target"] for r in records] == ["gh:a/b"]
+
+
+def test_flags_for_treats_real_clean_s1_pattern_as_clean():
+    record = {"signals": {"s1": {"status": "ok", "overall": 85, "pattern": "clean"}}}
+    assert _flags_for(record) == []

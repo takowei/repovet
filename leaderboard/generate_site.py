@@ -109,7 +109,7 @@ def _repo_row(record: dict) -> str:
         return (
             f'<tr class="error-row"><td><a href="https://github.com/{_e(slug)}" '
             f'target="_blank" rel="noopener">{_e(slug)}</a></td>'
-            f'<td colspan="3">could not scan: {_e(record.get("error", "unknown error"))}</td></tr>'
+            f'<td colspan="2">could not scan: {_e(record.get("error", "unknown error"))}</td></tr>'
         )
 
     composite = _composite_score(record)

@@ -39,6 +39,8 @@ def parse_target(raw: str) -> Target:
         raise InputError(f"invalid target '{raw}': expected 'gh:owner/repo'")
 
     owner, repo = rest.split("/", 1)
+    if repo in (".", ".."):
+        raise InputError(f"invalid target '{raw}': repo name can't be '.' or '..'")
     return Target(kind="gh", owner=owner, repo=repo)
 
 

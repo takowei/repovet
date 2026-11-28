@@ -128,7 +128,9 @@ def score_existence(packages: list[PackageInfo], lang: str = "en") -> SubScore:
     score = round((total - len(missing)) / total * 100)
     if missing:
         score = min(score, EXISTENCE_CAP_IF_ANY_MISSING)
-        names = ", ".join(p.name for p in missing[:EVIDENCE_LIST_LIMIT])
+        # Backticks keep names inert in Markdown (no @mentions, links, images)
+        # when this evidence is posted as a GitHub comment.
+        names = ", ".join(f"`{p.name}`" for p in missing[:EVIDENCE_LIST_LIMIT])
         overflow = len(missing) - EVIDENCE_LIST_LIMIT
         if lang == "zh":
             more = f"（其餘 {overflow} 個略）" if overflow > 0 else ""
@@ -170,7 +172,7 @@ def score_typosquat(packages: list[PackageInfo], lang: str = "en") -> SubScore:
                 downloads = (
                     f"、週下載 {p.weekly_downloads}" if p.weekly_downloads is not None else ""
                 )
-                parts.append(f"{p.name}（近似 {target}，{age}{downloads}）")
+                parts.append(f"`{p.name}`（近似 {target}，{age}{downloads}）")
             else:
                 age = f"{p.age_days} days old" if p.age_days is not None else "age unknown"
                 downloads = (
@@ -178,7 +180,7 @@ def score_typosquat(packages: list[PackageInfo], lang: str = "en") -> SubScore:
                     if p.weekly_downloads is not None
                     else ""
                 )
-                parts.append(f"{p.name} (close to {target}, {age}{downloads})")
+                parts.append(f"`{p.name}` (close to {target}, {age}{downloads})")
         if lang == "zh":
             evidence = (
                 f"{len(existing)} 個存在依賴中 {len(suspects)} 個疑似 typosquat：{'; '.join(parts)}"
