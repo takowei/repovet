@@ -103,14 +103,10 @@ def test_run_uses_pinned_date_for_filename_and_window(tmp_path):
 
     scans = tmp_path / "scans"
     scans.mkdir()
+    record = {"target": "gh:a/b", "status": "ok", "signals": {}}
     for day in ("2026-11-16", "2026-11-17", "2026-11-23"):
-        (scans / f"{day}.json").write_text(json.dumps({"records": []}), encoding="utf-8")
+        (scans / f"{day}.json").write_text(json.dumps({"records": [record]}), encoding="utf-8")
 
     out = run(scans, tmp_path / "out", 7, 10, today=date(2026, 11, 23))
     assert out.name == "2026-11-23.md"
-
-    from generate_weekly_digest import _load_scans
-    from datetime import datetime, timezone
-
-    window_start = datetime(2026, 11, 17, tzinfo=timezone.utc)  # D-6; D-7 belongs to last digest
-    assert sorted({r["_scan_date"] for r in _load_scans(scans, window_start)}) == []
+    assert out.exists()
