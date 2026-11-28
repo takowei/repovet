@@ -7,11 +7,13 @@ paid plan ships, `get_plan` is the one place feature gating reads from.
 """
 
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
 DEFAULT_STORE_DIR = Path.home() / ".cache" / "repovet"
 DEFAULT_STORE_PATH = DEFAULT_STORE_DIR / "marketplace.sqlite3"
+SQLITE_TIMEOUT = 30.0
 
 
 class PlanStore:
@@ -19,9 +21,11 @@ class PlanStore:
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # check_same_thread=False: app_server.py handles each webhook
-        # delivery on its own thread (ThreadingHTTPServer); sqlite3 still
-        # serializes access internally, which is fine at webhook volume.
-        self._conn = sqlite3.connect(self.path, check_same_thread=False)
+        # delivery on its own thread (ThreadingHTTPServer), so every
+        # statement runs under self._lock (see cache.py for the rationale).
+        self._lock = threading.Lock()
+        self._conn = sqlite3.connect(self.path, check_same_thread=False, timeout=SQLITE_TIMEOUT)
+        self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS installations (
@@ -45,6 +49,14 @@ class PlanStore:
         plan_name: str,
         on_free_trial: bool = False,
         effective_date: str | None = None,
+    ) -> None:
+        with self._lock:
+            self._upsert_locked(
+                account_login, account_id, plan_id, plan_name, on_free_trial, effective_date
+            )
+
+    def _upsert_locked(
+        self, account_login, account_id, plan_id, plan_name, on_free_trial, effective_date
     ) -> None:
         self._conn.execute(
             """
@@ -73,17 +85,21 @@ class PlanStore:
         self._conn.commit()
 
     def remove_plan(self, account_login: str) -> None:
-        self._conn.execute("DELETE FROM installations WHERE account_login = ?", (account_login,))
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM installations WHERE account_login = ?", (account_login,)
+            )
+            self._conn.commit()
 
     def get_plan(self, account_login: str) -> dict | None:
-        row = self._conn.execute(
-            """
-            SELECT account_id, plan_id, plan_name, on_free_trial, effective_date, updated_at
-            FROM installations WHERE account_login = ?
-            """,
-            (account_login,),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT account_id, plan_id, plan_name, on_free_trial, effective_date, updated_at
+                FROM installations WHERE account_login = ?
+                """,
+                (account_login,),
+            ).fetchone()
         if row is None:
             return None
         return {
@@ -97,4 +113,5 @@ class PlanStore:
         }
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()

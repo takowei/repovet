@@ -15,3 +15,7 @@ class InputError(RepovetError):
 
 class NetworkError(RepovetError):
     """We couldn't reach GitHub, or GitHub refused the request (rate limit, 5xx, ...)."""
+
+
+class EmptyRepositoryError(NetworkError):
+    """GitHub answered 409 "Git Repository is empty" -- a valid state, not an outage."""

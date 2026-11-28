@@ -31,6 +31,8 @@ from repovet.reply import render_reply
 from repovet.webhook_security import verify_signature
 
 DEFAULT_PORT = 8080
+MAX_BODY_BYTES = 5 * 1024 * 1024  # GitHub caps webhook payloads at 25 MB; 5 MB is ample here
+SOCKET_TIMEOUT_SECONDS = 30
 
 # Both paths are accepted for the same handler: "/webhook" is this module's
 # original path (see tests/test_app_server.py), "/webhooks/github" is the
@@ -102,6 +104,8 @@ def make_handler(config: AppConfig, plan_store: PlanStore, cache: ResponseCache)
     rest_client_for_installation = make_rest_client_for_installation(config, cache)
 
     class WebhookHandler(BaseHTTPRequestHandler):
+        timeout = SOCKET_TIMEOUT_SECONDS  # a stalled body read must not pin a thread forever
+
         def log_message(self, fmt, *args):  # quiet default stderr access log
             print(f"app_server: {fmt % args}", file=sys.stderr)
 
@@ -110,7 +114,17 @@ def make_handler(config: AppConfig, plan_store: PlanStore, cache: ResponseCache)
                 self._respond(404, {"error": "not found"})
                 return
 
-            length = int(self.headers.get("Content-Length", 0))
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                self._respond(400, {"error": "invalid Content-Length"})
+                return
+            if length < 0:
+                self._respond(400, {"error": "invalid Content-Length"})
+                return
+            if length > MAX_BODY_BYTES:
+                self._respond(413, {"error": "payload too large"})
+                return
             raw_body = self.rfile.read(length)
 
             if not verify_signature(
@@ -126,12 +140,24 @@ def make_handler(config: AppConfig, plan_store: PlanStore, cache: ResponseCache)
                 self._respond(400, {"error": "invalid JSON"})
                 return
 
-            run_scan = build_run_scan(cache, token=None)
+            # run_scan must use the installation token minted for THIS delivery
+            # (S1/GraphQL needs a token; private repos 404 without one).
+            minted: dict[str, GitHubClient] = {}
+
+            def client_for_installation(installation_id: int) -> GitHubClient:
+                minted["client"] = rest_client_for_installation(installation_id)
+                return minted["client"]
+
+            def run_scan(raw_target: str) -> str:
+                client = minted.get("client")
+                token = client.token if client else None
+                return build_run_scan(cache, token=token)(raw_target)
+
             try:
                 result = handle_event(
                     event_name,
                     payload,
-                    rest_client_for_installation=rest_client_for_installation,
+                    rest_client_for_installation=client_for_installation,
                     plan_store=plan_store,
                     run_scan=run_scan,
                 )

@@ -14,7 +14,7 @@ import time
 
 import requests
 
-from repovet.cache import ResponseCache
+from repovet.cache import ResponseCache, auth_namespace
 from repovet.errors import InputError, NetworkError
 
 GRAPHQL_URL = "https://api.github.com/graphql"
@@ -42,6 +42,9 @@ class GraphQLClient:
             return
         wait_hint = ""
         if self.rate_limit_reset:
+            if time.time() >= self.rate_limit_reset:
+                self.rate_limit_remaining = None  # window rolled over; budget is stale
+                return
             wait_seconds = max(0, int(self.rate_limit_reset - time.time()))
             wait_hint = f", resets in {wait_seconds}s"
         raise NetworkError(
@@ -65,7 +68,7 @@ class GraphQLClient:
             raise InputError("GraphQL requires GITHUB_TOKEN (no anonymous access)")
 
         cache_key = (
-            "graphql:"
+            f"graphql:{auth_namespace(self.token)}:"
             + hashlib.sha256((query + json.dumps(variables, sort_keys=True)).encode()).hexdigest()
         )
         cached = self.cache.get(cache_key, ttl_seconds=ttl_seconds)
