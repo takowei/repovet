@@ -19,7 +19,7 @@ services:
     volumes:
       - repovet_data:/data
     ports:
-      - "8002:8080"
+      - "127.0.0.1:8002:8080"
 
   # Daily leaderboard scan, daemonized (was previously a session-bound cron
   # inside a Claude Code session -- dies when the session ends). Shares the

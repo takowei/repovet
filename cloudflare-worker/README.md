@@ -19,8 +19,8 @@ Cloudflare Workers free-tier `*.workers.dev` subdomain satisfies that.
 
 - Accepts `POST /` (any path)
 - Reads the `X-GitHub-Event` and `X-Hub-Signature-256` headers
-- Verifies HMAC-SHA256 signature against `GITHUB_WEBHOOK_SECRET` (if the
-  secret is configured) — same algorithm as `webhook_security.py`,
+- Verifies HMAC-SHA256 signature against `GITHUB_WEBHOOK_SECRET` over the raw
+  request bytes; fails closed (`500`) if the secret is not configured — same algorithm as `webhook_security.py`,
   reimplemented in Workers' WebCrypto since Python isn't available here
 - Responds `200 {"ok": true, "event": "..."}` on success, `401` on bad
   signature, `200 {"ok": true, "note": "ping"}` for GitHub's `ping` event

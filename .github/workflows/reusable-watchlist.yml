@@ -36,9 +36,11 @@ jobs:
 
       - name: Check watchlist file exists
         id: check
+        env:
+          REPOVET_WATCHLIST_PATH: ${{ inputs.watchlist_path }}
         run: |
-          if [ ! -f "${{ inputs.watchlist_path }}" ]; then
-            echo "::warning::watchlist file ${{ inputs.watchlist_path }} not found -- nothing to scan, skipping"
+          if [ ! -f "$REPOVET_WATCHLIST_PATH" ]; then
+            echo "::warning::watchlist file $REPOVET_WATCHLIST_PATH not found -- nothing to scan, skipping"
             echo "found=false" >> "$GITHUB_OUTPUT"
           else
             echo "found=true" >> "$GITHUB_OUTPUT"
@@ -63,8 +65,15 @@ jobs:
           REPOVET_WATCHLIST_PATH: ${{ inputs.watchlist_path }}
           REPOVET_LANG: ${{ inputs.lang }}
         run: |
-          repovet --batch "$REPOVET_WATCHLIST_PATH" --reply --lang "$REPOVET_LANG" > repovet-watchlist-report.md
-          gh issue create \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "repovet watchlist report ($(date -u +%Y-%m-%d))" \
-            --body-file repovet-watchlist-report.md
+          # repovet exits non-zero when any single target fails (404 -> 2,
+          # API error -> 3). bash runs with -e here, so capture the code
+          # instead of aborting: the other targets' report must still be posted.
+          status=0
+          repovet --batch "$REPOVET_WATCHLIST_PATH" --reply --lang "$REPOVET_LANG" > repovet-watchlist-report.md || status=$?
+          if [ -s repovet-watchlist-report.md ]; then
+            gh issue create \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "repovet watchlist report ($(date -u +%Y-%m-%d))" \
+              --body-file repovet-watchlist-report.md
+          fi
+          exit "$status"

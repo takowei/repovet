@@ -6,7 +6,7 @@
  * directory for why this exists and what it deliberately does NOT do.
  */
 
-async function verifySignature(secret, payloadText, signatureHeader) {
+async function verifySignature(secret, payloadBytes, signatureHeader) {
   if (!signatureHeader || !signatureHeader.startsWith("sha256=")) {
     return false;
   }
@@ -22,7 +22,7 @@ async function verifySignature(secret, payloadText, signatureHeader) {
   const mac = await crypto.subtle.sign(
     "HMAC",
     key,
-    new TextEncoder().encode(payloadText),
+    payloadBytes,
   );
   const macHex = [...new Uint8Array(mac)]
     .map((b) => b.toString(16).padStart(2, "0"))
@@ -45,23 +45,29 @@ export default {
 
     const event = request.headers.get("X-GitHub-Event") || "unknown";
     const signature = request.headers.get("X-Hub-Signature-256");
-    const bodyText = await request.text();
 
-    if (env.GITHUB_WEBHOOK_SECRET) {
-      const ok = await verifySignature(
-        env.GITHUB_WEBHOOK_SECRET,
-        bodyText,
-        signature,
+    // Fail closed: a missing secret (forgotten `wrangler secret put`, typo in
+    // the variable name) must never degrade into accepting unsigned requests.
+    if (!env.GITHUB_WEBHOOK_SECRET) {
+      return new Response(
+        JSON.stringify({ ok: false, error: "webhook secret not configured" }),
+        { status: 500, headers: { "content-type": "application/json" } },
       );
-      if (!ok) {
-        return new Response(
-          JSON.stringify({ ok: false, error: "bad signature" }),
-          {
-            status: 401,
-            headers: { "content-type": "application/json" },
-          },
-        );
-      }
+    }
+
+    // HMAC is computed over the raw bytes; decoding to text first would
+    // strip a BOM / replace invalid UTF-8 and break valid signatures.
+    const bodyBytes = await request.arrayBuffer();
+    const ok = await verifySignature(
+      env.GITHUB_WEBHOOK_SECRET,
+      bodyBytes,
+      signature,
+    );
+    if (!ok) {
+      return new Response(
+        JSON.stringify({ ok: false, error: "bad signature" }),
+        { status: 401, headers: { "content-type": "application/json" } },
+      );
     }
 
     if (event === "ping") {
