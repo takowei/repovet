@@ -26,7 +26,9 @@ def _healthy_repo_responses(n_issues=3, with_manifest_404s=True, with_slop_404s=
     responses = [
         FakeResponse(200, {"pushed_at": iso(1)}, {"X-RateLimit-Remaining": "100"}),  # repo meta
         FakeResponse(200, [{"published_at": iso(5)}], {"X-RateLimit-Remaining": "99"}),  # releases
-        FakeResponse(200, [], {"X-RateLimit-Remaining": "98"}),  # commits page 1 (empty -> stop)
+        FakeResponse(
+            200, [{"commit": {"committer": {"date": iso(1)}}}], {"X-RateLimit-Remaining": "98"}
+        ),  # commits page 1 (short -> stop)
     ]
     issues = [{"number": i, "created_at": iso(10), "comments": 0} for i in range(n_issues)]
     responses.append(FakeResponse(200, issues, {"X-RateLimit-Remaining": "97"}))  # issue list

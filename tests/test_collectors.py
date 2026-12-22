@@ -15,7 +15,7 @@ def test_comments_endpoint_only_called_when_comment_count_positive(tmp_path):
     responses = [
         FakeResponse(200, {"pushed_at": iso(1)}),  # repo meta
         FakeResponse(200, []),  # releases
-        FakeResponse(200, []),  # commits page 1 (empty, stop)
+        FakeResponse(200, [{"commit": {"committer": {"date": iso(1)}}}]),  # commits
         FakeResponse(
             200,
             [

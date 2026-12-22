@@ -56,7 +56,7 @@ def test_draft_latest_release_is_skipped(tmp_path):
         [
             FakeResponse(200, {"pushed_at": iso(1)}),
             FakeResponse(200, releases),
-            FakeResponse(200, []),
+            FakeResponse(200, [{"commit": {"committer": {"date": iso(1)}}}]),  # commits
             FakeResponse(200, []),
         ],
     )
@@ -69,7 +69,7 @@ def test_commit_since_is_whole_day_so_cache_key_is_stable(tmp_path):
         [
             FakeResponse(200, {"pushed_at": iso(1)}),
             FakeResponse(200, []),
-            FakeResponse(200, []),
+            FakeResponse(200, [{"commit": {"committer": {"date": iso(1)}}}]),  # commits
             FakeResponse(200, []),
         ],
     )
@@ -84,7 +84,7 @@ def test_issue_sample_target_follows_requested_size(tmp_path):
         [
             FakeResponse(200, {"pushed_at": iso(1)}),
             FakeResponse(200, []),
-            FakeResponse(200, []),
+            FakeResponse(200, [{"commit": {"committer": {"date": iso(1)}}}]),  # commits
             FakeResponse(200, []),
         ],
     )

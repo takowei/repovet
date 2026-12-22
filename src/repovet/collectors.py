@@ -48,7 +48,8 @@ def _parse_ts(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def _fetch_commits(client: GitHubClient, target: Target, since: datetime) -> list[dict]:
+def _fetch_commits(client: GitHubClient, target: Target, since: datetime) -> list[dict] | None:
+    """Commits since `since`, or None for a repository with no commits at all."""
     commits: list[dict] = []
     for page in range(1, COMMIT_MAX_PAGES + 1):
         try:
@@ -57,13 +58,31 @@ def _fetch_commits(client: GitHubClient, target: Target, since: datetime) -> lis
                 params={"since": since.isoformat(), "per_page": 100, "page": page},
             )
         except EmptyRepositoryError:
-            return []  # a repo with zero commits is a valid (if bleak) result
+            return None  # a repo with zero commits is a valid (if bleak) result
         if not batch:
             break
         commits.extend(batch)
         if len(batch) < 100:
             break
     return commits
+
+
+def _commit_date(commit: dict) -> datetime | None:
+    return _parse_ts((commit.get("commit", {}).get("committer") or {}).get("date"))
+
+
+def _last_commit_at(
+    client: GitHubClient, target: Target, recent: list[dict] | None
+) -> datetime | None:
+    """Newest commit on the default branch. Deliberately not the repo's
+    `pushed_at`: that moves on a push to any branch (bot branches included) and
+    is set even on a repository without a single commit."""
+    if recent is None:
+        return None
+    if not recent:  # nothing within the lookback window: ask for the newest one
+        recent = client.get(f"/repos/{target.owner}/{target.repo}/commits", params={"per_page": 1})
+    dates = [d for d in (_commit_date(c) for c in recent) if d is not None]
+    return max(dates) if dates else None
 
 
 def _author_key(commit: dict) -> str:
@@ -130,8 +149,8 @@ def collect_signals(
     # cache key unique, so /commits could never be served from cache.
     since = (now - timedelta(days=commit_days)).replace(hour=0, minute=0, second=0, microsecond=0)
 
-    repo_meta = client.get(f"/repos/{target.owner}/{target.repo}", ttl_seconds=900)
-    last_commit_at = _parse_ts(repo_meta.get("pushed_at"))
+    # Fails early (InputError) on an unknown repository.
+    client.get(f"/repos/{target.owner}/{target.repo}", ttl_seconds=900)
 
     releases = client.get(
         f"/repos/{target.owner}/{target.repo}/releases", params={"per_page": 5}, ttl_seconds=900
@@ -141,6 +160,8 @@ def collect_signals(
     last_release_at = _parse_ts(published[0]["published_at"]) if published else None
 
     commits = _fetch_commits(client, target, since)
+    last_commit_at = _last_commit_at(client, target, commits)
+    commits = commits or []
     author_counts: dict[str, int] = {}
     for commit in commits:
         key = _author_key(commit)
