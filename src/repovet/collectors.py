@@ -17,6 +17,7 @@ COMMIT_MAX_PAGES = 3  # caps history read at ~300 commits/year; see README limit
 ISSUE_SAMPLE_SIZE = 15
 ISSUE_FETCH_MULTIPLIER = 3  # over-fetch so we can drop too-fresh issues, see below
 ISSUE_MIN_AGE_DAYS = 2  # issues younger than this haven't had time to get a response yet
+ISSUE_MAX_PAGES = 10  # busy repos open more than one page of issues+PRs within that age
 
 
 @dataclass
@@ -101,21 +102,21 @@ def _fetch_issue_samples(
     unresponsive just because their newest issues are minutes old (see README
     limitations: this is a real bias we found during the M0 demo run)."""
     fetch_count = min(100, sample_size * ISSUE_FETCH_MULTIPLIER)
-    issues = client.get(
-        f"/repos/{target.owner}/{target.repo}/issues",
-        params={
-            "state": "all",
-            "sort": "created",
-            "direction": "desc",
-            "per_page": fetch_count,
-        },
-    )
-
+    params = {"state": "all", "sort": "created", "direction": "desc", "per_page": fetch_count}
     min_age = now - timedelta(days=ISSUE_MIN_AGE_DAYS)
-    eligible = [i for i in issues if _parse_ts(i["created_at"]) <= min_age][:sample_size]
+
+    eligible: list[dict] = []
+    for page in range(1, ISSUE_MAX_PAGES + 1):
+        issues = client.get(
+            f"/repos/{target.owner}/{target.repo}/issues",
+            params=params if page == 1 else {**params, "page": page},
+        )
+        eligible.extend(i for i in issues if _parse_ts(i["created_at"]) <= min_age)
+        if len(eligible) >= sample_size or len(issues) < fetch_count:
+            break
 
     samples: list[IssueSample] = []
-    for issue in eligible:
+    for issue in eligible[:sample_size]:
         created_at = _parse_ts(issue["created_at"])
         responded_at = None
         if issue.get("comments", 0) > 0:
