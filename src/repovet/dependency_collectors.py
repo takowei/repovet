@@ -7,6 +7,7 @@ registry (PyPI or npm).
 """
 
 import base64
+import codecs
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -63,7 +64,14 @@ def _fetch_file(rest_client: GitHubClient, target: Target, path: str) -> str | N
 
     if not isinstance(data, dict) or data.get("encoding") != "base64":
         return None
-    return base64.b64decode(data["content"]).decode("utf-8", errors="replace")
+    return _decode_text(base64.b64decode(data["content"]))
+
+
+def _decode_text(raw: bytes) -> str:
+    """Honor a byte-order mark: a BOM left in the text breaks the first line
+    of a requirements file and makes package.json unparseable."""
+    utf16 = raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+    return raw.decode("utf-16" if utf16 else "utf-8-sig", errors="replace")
 
 
 def collect_dependency_signals(
