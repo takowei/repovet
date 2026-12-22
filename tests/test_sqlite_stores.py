@@ -66,3 +66,20 @@ def test_plan_store_survives_concurrent_writers(tmp_path):
             store.remove_plan(f"acct{i}")
 
     assert _hammer(worker) == []
+
+
+def test_cache_prune_expired_removes_only_stale_rows(tmp_path):
+    cache = ResponseCache(path=tmp_path / "cache.sqlite3")
+    cache.set("fresh", {"ok": True})
+    cache.set("stale", {"ok": False})
+    with cache._lock:
+        cache._conn.execute(
+            "UPDATE responses SET fetched_at = fetched_at - 100000 WHERE cache_key = 'stale'"
+        )
+        cache._conn.commit()
+
+    deleted = cache.prune_expired(max_age_seconds=86400, vacuum=True)
+    assert deleted == 1
+    assert cache.get("fresh") == {"ok": True}
+    assert cache.get("stale", ttl_seconds=999999) is None
+    cache.close()
