@@ -32,6 +32,9 @@ _REQUIREMENT_NAME_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)")
 # just the URL scheme.
 _NON_REGISTRY_LINE_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*:|[./\\~])")
 
+# PEP 508 direct reference (`name @ https://...`): installed from that URL.
+_DIRECT_REFERENCE_RE = re.compile(r"^[A-Za-z0-9._-]+\s*(?:\[[^\]]*\])?\s*@")
+
 # Valid npm package names (lowercase, optional @scope/). Anything else would
 # either 404 on the registry or smuggle arbitrary text into reply comments.
 _NPM_NAME_RE = re.compile(r"^(?:@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9~][a-z0-9._~-]*$")
@@ -45,7 +48,7 @@ def parse_requirements_txt(content: str) -> list[str]:
         line = raw_line.strip()
         if not line or line.startswith("#") or line.startswith("-"):
             continue  # comments and -r/-e/--hash/... directives are skipped, not followed
-        if _NON_REGISTRY_LINE_RE.match(line):
+        if _NON_REGISTRY_LINE_RE.match(line) or _DIRECT_REFERENCE_RE.match(line):
             continue
         match = _REQUIREMENT_NAME_RE.match(line)
         if match:
@@ -56,12 +59,28 @@ def parse_requirements_txt(content: str) -> list[str]:
 def _names_from_specs(specs) -> list[str]:
     names = []
     for spec in specs:
-        if not isinstance(spec, str):
+        if not isinstance(spec, str) or _DIRECT_REFERENCE_RE.match(spec.strip()):
             continue
         match = _REQUIREMENT_NAME_RE.match(spec.strip())
         if match:
             names.append(match.group(1))
     return names
+
+
+def _normalize(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()  # PEP 503
+
+
+def _local_names(data: dict, project: dict) -> set[str]:
+    """Names that don't come from PyPI: the project itself (self-referencing
+    extras) and anything redirected by `[tool.uv.sources]`."""
+    tool = data.get("tool")
+    uv = tool.get("uv") if isinstance(tool, dict) else None
+    sources = uv.get("sources") if isinstance(uv, dict) else None
+    names = set(sources) if isinstance(sources, dict) else set()
+    if isinstance(project.get("name"), str):
+        names.add(project["name"])
+    return {_normalize(n) for n in names}
 
 
 def parse_pyproject_dependencies(content: str) -> list[str]:
@@ -80,7 +99,8 @@ def parse_pyproject_dependencies(content: str) -> list[str]:
         for group_deps in optional.values():
             if isinstance(group_deps, list):
                 names.extend(_names_from_specs(group_deps))
-    return names
+    local = _local_names(data, project)
+    return [n for n in names if _normalize(n) not in local]
 
 
 def _npm_registry_name(name: str, version) -> str | None:
