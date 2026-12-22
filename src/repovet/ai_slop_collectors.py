@@ -6,7 +6,7 @@ the same rate-limit-aware REST client as S2/S3 -- no new API surface.
 import base64
 from dataclasses import dataclass, field
 
-from repovet.errors import InputError
+from repovet.errors import EmptyRepositoryError, InputError
 from repovet.github_client import GitHubClient
 from repovet.targets import Target
 
@@ -44,7 +44,7 @@ def _fetch_commit_messages(rest_client: GitHubClient, target: Target, limit: int
             params={"per_page": limit},
             ttl_seconds=3600,
         )
-    except InputError:
+    except (InputError, EmptyRepositoryError):
         return []
     if not isinstance(commits, list):
         return []
