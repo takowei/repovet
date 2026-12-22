@@ -294,6 +294,11 @@ def compute_s2(raw: RawSignals, lang: str = "en") -> S2Result:
     warnings = []
     if raw.anonymous:
         warnings.append("anonymous GitHub API access (no GITHUB_TOKEN): lower rate limit")
+    if raw.commit_sample_truncated:
+        warnings.append(
+            f"commit history capped at the newest {raw.commit_sample_count} commits; "
+            "bus factor reflects those only, not the whole lookback window"
+        )
     sample_count = len(raw.issue_sample)
     if 0 < sample_count < target_sample_size:
         warnings.append(

@@ -41,6 +41,7 @@ class RawSignals:
     issue_sample: list[IssueSample] = field(default_factory=list)
     anonymous: bool = False
     target_issue_sample: int = ISSUE_SAMPLE_SIZE
+    commit_sample_truncated: bool = False
 
 
 def _parse_ts(value: str | None) -> datetime | None:
@@ -182,4 +183,5 @@ def collect_signals(
         issue_sample=issue_sample,
         anonymous=client.anonymous,
         target_issue_sample=issue_sample_size,
+        commit_sample_truncated=len(commits) >= COMMIT_MAX_PAGES * 100,
     )
