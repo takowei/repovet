@@ -23,8 +23,8 @@ pip install "git+https://github.com/takowei/repovet" 2>/dev/null \
 If `pip install` is unavailable, run from a clone without installing:
 `PYTHONPATH=/tmp/repovet-cli/src python3 -m repovet ...`
 
-A `GITHUB_TOKEN` env var is **optional but recommended**: without it the S1
-star-pattern signal is skipped and S2 runs at 60 req/hr anonymous. Never read
+A `GITHUB_TOKEN` env var is **optional but recommended**: without it S2
+runs at 60 req/hr anonymous. Never read
 token files yourself — only use a token already exported in the environment.
 
 ## Usage
@@ -51,10 +51,13 @@ evidence — quote the evidence, not just the number:
 - **S2 zombie maintenance** — is anyone home? Issue responsiveness matters
   more than commit cadence; a stable, feature-complete repo can score well
   with old commits.
-- **S1 star anomaly** — bursty/coordinated star patterns. Requires
-  GITHUB_TOKEN; `signals.s1.status == "skipped"` without one.
+- **S1 star anomaly** — unavailable for repos the user does not administer:
+  since July 2026 GitHub hides the stargazers list, so expect `network_error`
+  or `skipped`. Say "not checked"; never imply the stars look fine, and do not
+  suggest a different token.
 - **S3 hallucinated dependencies** — declared deps that don't exist on the
-  registry (slopsquatting risk). Any hit is serious; name it explicitly.
+  registry (slopsquatting risk). Name every hit, but confirm it by hand first: aliases,
+  git-URL installs and the repo's own packages have caused false positives.
 - **S4 AI-slop hints** — experimental heuristics, weakest signal. Present as
   "hints", never as a verdict on its own.
 
