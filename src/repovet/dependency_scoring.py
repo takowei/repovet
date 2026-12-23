@@ -261,6 +261,13 @@ def compute_s3(raw: RawDependencySignals, lang: str = "en") -> S3Result:
         warnings.append(
             "PyPI packages carry no download-count signal (pypistats API too rate-limited)"
         )
+    if raw.workspaces_unverified:
+        warnings.append(
+            "無法完整讀取本倉庫的 workspace 成員，查無的 npm 套件中可能有內部套件（未驗證）"
+            if lang == "zh"
+            else "couldn't read every workspace member of this repo, so some missing npm "
+            "packages may be internal (unverified)"
+        )
 
     return S3Result(
         formula_version=FORMULA_VERSION,

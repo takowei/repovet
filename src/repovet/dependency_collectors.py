@@ -8,6 +8,7 @@ registry (PyPI or npm).
 
 import base64
 import codecs
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -17,7 +18,7 @@ from repovet.dependency_manifest import (
     parse_pyproject_dependencies,
     parse_requirements_txt,
 )
-from repovet.errors import InputError
+from repovet.errors import InputError, NetworkError
 from repovet.github_client import GitHubClient
 from repovet.registry_client import (
     PackageInfo,
@@ -26,6 +27,16 @@ from repovet.registry_client import (
     check_pypi_package,
 )
 from repovet.targets import Target
+from repovet.workspaces import (
+    has_unsupported_glob,
+    member_manifests,
+    package_json_workspaces,
+    pnpm_workspaces,
+)
+
+# Each workspace member read is one GitHub request; past this we stop and
+# report the remaining names as unverified.
+MAX_WORKSPACE_MANIFESTS = 30
 
 # (path, ecosystem, parser) — every candidate that exists in the repo root
 # gets parsed and merged; a repo with both a pyproject.toml and a
@@ -52,6 +63,7 @@ class RawDependencySignals:
     fetched_at: datetime
     manifests_found: list[str] = field(default_factory=list)
     packages: list[PackageInfo] = field(default_factory=list)
+    workspaces_unverified: bool = False
 
 
 def _fetch_file(rest_client: GitHubClient, target: Target, path: str) -> str | None:
@@ -74,6 +86,56 @@ def _decode_text(raw: bytes) -> str:
     return raw.decode("utf-16" if utf16 else "utf-8-sig", errors="replace")
 
 
+def _package_name(content: str | None) -> str | None:
+    try:
+        data = json.loads(content or "")
+    except json.JSONDecodeError:
+        return None
+    name = data.get("name") if isinstance(data, dict) else None
+    return name if isinstance(name, str) else None
+
+
+def _find_workspace_names(
+    rest_client: GitHubClient, target: Target, root_manifest: str, wanted: set[str]
+) -> tuple[set[str], bool]:
+    """Which of `wanted` are names of this repo's own workspace members.
+
+    Returns (found, unverified); unverified means some members could not be
+    read, so a name not found may still be internal.
+    """
+    found: set[str] = set()
+    try:
+        patterns = package_json_workspaces(root_manifest)
+        if not patterns:
+            yaml = _fetch_file(rest_client, target, "pnpm-workspace.yaml")
+            patterns = pnpm_workspaces(yaml or "")
+        if not patterns:
+            return found, False
+        tree = rest_client.get(
+            f"/repos/{target.owner}/{target.repo}/git/trees/HEAD",
+            params={"recursive": "1"},
+            ttl_seconds=3600,
+        )
+        members = member_manifests(patterns, [e["path"] for e in tree["tree"]])
+        # Directories named like a wanted package first: usually one read each.
+        short_names = {name.rsplit("/", 1)[-1] for name in wanted}
+        members.sort(key=lambda path: path.split("/")[-2] not in short_names)
+        for path in members[:MAX_WORKSPACE_MANIFESTS]:
+            name = _package_name(_fetch_file(rest_client, target, path))
+            if name in wanted:
+                found.add(name)
+            if found == wanted:
+                return found, False
+    except (InputError, NetworkError):
+        return found, True
+    incomplete = (
+        bool(tree.get("truncated"))
+        or len(members) > MAX_WORKSPACE_MANIFESTS
+        or has_unsupported_glob(patterns)
+    )
+    return found, incomplete
+
+
 def collect_dependency_signals(
     rest_client: GitHubClient, registry_client: RegistryClient, target: Target
 ) -> RawDependencySignals:
@@ -81,11 +143,15 @@ def collect_dependency_signals(
     manifests_found: list[str] = []
     unique: dict[tuple[str, str], str] = {}  # (ecosystem, normalized name) -> name to look up
 
+    root_package_json = ""
+
     for path, ecosystem, parser in _MANIFEST_CANDIDATES:
         content = _fetch_file(rest_client, target, path)
         if content is None:
             continue
         manifests_found.append(path)
+        if path == "package.json":
+            root_package_json = content
         for name in parser(content):
             unique.setdefault(_dedup_key(ecosystem, name), name)
 
@@ -96,10 +162,21 @@ def collect_dependency_signals(
         for (ecosystem, _), name in unique.items()
     ]
 
+    # Only spend extra requests when a root package.json dependency is missing.
+    missing = {p.name for p in packages if p.ecosystem == "npm" and not p.exists}
+    unverified = False
+    if missing:
+        internal, unverified = _find_workspace_names(
+            rest_client, target, root_package_json, missing
+        )
+        packages = [p for p in packages if p.ecosystem != "npm" or p.name not in internal]
+        unverified = unverified and internal != missing
+
     return RawDependencySignals(
         owner=target.owner,
         repo=target.repo,
         fetched_at=now,
         manifests_found=manifests_found,
         packages=packages,
+        workspaces_unverified=unverified,
     )
