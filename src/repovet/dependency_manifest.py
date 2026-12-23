@@ -38,7 +38,18 @@ _DIRECT_REFERENCE_RE = re.compile(r"^[A-Za-z0-9._-]+\s*(?:\[[^\]]*\])?\s*@")
 # Valid npm package names (lowercase, optional @scope/). Anything else would
 # either 404 on the registry or smuggle arbitrary text into reply comments.
 _NPM_NAME_RE = re.compile(r"^(?:@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9~][a-z0-9._~-]*$")
-_NPM_NON_REGISTRY_PREFIXES = ("workspace:", "file:", "link:", "git+", "git:", "github:", "http:")
+# `catalog:` points at a version defined elsewhere (e.g. pnpm-workspace.yaml),
+# often an `npm:` alias, so package.json alone can't tell what gets installed.
+_NPM_NON_REGISTRY_PREFIXES = (
+    "workspace:",
+    "catalog:",
+    "file:",
+    "link:",
+    "git+",
+    "git:",
+    "github:",
+    "http:",
+)
 _NPM_ALIAS_RE = re.compile(r"^npm:((?:@[^/@]+/)?[^@]+)(?:@.*)?$")
 
 
@@ -111,7 +122,7 @@ def _npm_registry_name(name: str, version) -> str | None:
         if alias:
             name = alias.group(1)  # `"foo": "npm:real-pkg@^1"` installs real-pkg
         elif spec.lower().startswith(_NPM_NON_REGISTRY_PREFIXES) or "/" in spec:
-            return None  # workspace/file/link/VCS/URL/`user/repo` -- never on the registry
+            return None  # workspace/catalog/file/link/VCS/URL/`user/repo` -- not registry names
     return name if _NPM_NAME_RE.match(name) else None
 
 
