@@ -523,7 +523,7 @@ values, permission levels, event list) for the manual steps below.
 python3 -m pytest
 ```
 
-All 181 tests mock the GitHub REST/GraphQL APIs and the PyPI/npm registry
+All 250 tests mock the GitHub REST/GraphQL APIs and the PyPI/npm registry
 APIs (`FakeSession`/`FakeResponse` in `tests/conftest.py`) — no real
 network calls in the test suite.
 
@@ -1032,7 +1032,7 @@ python3 -m repovet.app_server   # 或：repovet-app-server
 python3 -m pytest
 ```
 
-全部 181 個測試都是 mock GitHub REST/GraphQL API 與 PyPI/npm 註冊庫 API
+全部 250 個測試都是 mock GitHub REST/GraphQL API 與 PyPI/npm 註冊庫 API
 （`tests/conftest.py` 裡的 `FakeSession`/`FakeResponse`）——測試套件裡沒
 有任何真實網路呼叫。
 
